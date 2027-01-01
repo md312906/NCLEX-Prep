@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
-import { Sparkles, Check, BookOpen, Calendar, Clock, LogOut, ChevronLeft, ChevronRight, Heart } from 'lucide-react';
+import { Check, BookOpen, Calendar, Clock, LogOut, ChevronLeft, ChevronRight, Heart, AlertCircle, Play, Pause, RotateCcw, Trophy } from 'lucide-react';
 import './style.css';
 
 const url = 'https://yidsgacblitlijlujilv.supabase.co';
@@ -56,6 +56,22 @@ const PLAN = [
   { date: '2027-02-15', label: 'Feb 15', phase: 'EXAM DAY', title: 'NCLEX-RN Exam Day! 🎓', tasks: ['Trust your ADPIE process', 'Go earn that RN!'] }
 ];
 
+const FLASHCARDS = [
+  { q: 'What are the ECG hallmarks of Hyperkalemia (K+ > 5.0)?', a: 'Tall peaked T waves, widened QRS, prolonged PR, sine wave → V-fib. Protect the heart FIRST with IV Calcium Gluconate!' },
+  { q: 'What are the ECG hallmarks of Hypokalemia (K+ < 3.5)?', a: 'Flattened/inverted T waves, prominent U wave, ST depression. "U need more K+!" Replace PO or diluted IV (max 10 mEq/hr peripheral).' },
+  { q: 'What is the Digoxin + Loop Diuretic NCLEX trap?', a: 'Furosemide drops K+, which triggers Digoxin toxicity (nausea, yellow-green halos, bradycardia). Check K+ and hold Digoxin if apical pulse < 60 bpm.' },
+  { q: 'APT-M Cardiac Auscultation Landmarks?', a: 'Aortic (2nd ICS RSB) • Pulmonic (2nd ICS LSB) • Erb’s Point (3rd ICS LSB) • Tricuspid (4th ICS LSB) • Mitral/Apical (5th ICS MCL).' },
+  { q: 'What is the Aortic Stenosis "SAD" Triad?', a: 'Syncope, Angina, Dyspnea. Harsh systolic murmur at 2nd ICS RSB radiating to carotids. Caution with nitro, ACEi, aggressive diuretics.' },
+  { q: 'RN vs. LPN vs. UAP Delegation Rule?', a: 'RN keeps EAT (Evaluate, Assess, Teach), unstable patients & initial IV meds. LPN = stable + oral meds. UAP = ADLs + stable vitals.' }
+];
+
+const CAT_EXAMS = [
+  { id: 'cat1', label: 'CAT Readiness Exam #1 (Baseline)', date: 'Jan 15' },
+  { id: 'cat2', label: 'CAT Readiness Exam #2', date: 'Jan 28' },
+  { id: 'cat3', label: 'CAT Readiness Exam #3', date: 'Feb 4' },
+  { id: 'cat4', label: 'CAT Readiness Exam #4 (Timed Sim)', date: 'Feb 5' }
+];
+
 function Confetti({ active }) {
   if (!active) return null;
   const colors = ['#e84b8a', '#ff6ba6', '#d4ab5a', '#f3dfb0', '#4a2a33'];
@@ -73,6 +89,49 @@ function Confetti({ active }) {
         />
       ))}
     </>
+  );
+}
+
+function StudyTimer() {
+  const [minutes, setMinutes] = useState(25);
+  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => {
+      setSecondsLeft(s => {
+        if (s <= 1) { setRunning(false); return 0; }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [running]);
+
+  function selectPreset(m) {
+    setRunning(false);
+    setMinutes(m);
+    setSecondsLeft(m * 60);
+  }
+
+  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const ss = String(secondsLeft % 60).padStart(2, '0');
+
+  return (
+    <div className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div>
+        <div className="stat-label">Focus Study Timer</div>
+        <div style={{ fontSize: 32, fontWeight: 900, color: 'var(--pink)', letterSpacing: '0.03em' }}>{mm}:{ss}</div>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <button className={`btn ${minutes === 25 ? 'btn-soft' : ''}`} style={{ padding: '8px 12px', fontSize: 12 }} onClick={() => selectPreset(25)}>25m</button>
+        <button className={`btn ${minutes === 50 ? 'btn-soft' : ''}`} style={{ padding: '8px 12px', fontSize: 12 }} onClick={() => selectPreset(50)}>50m</button>
+        <button className="btn btn-pink" style={{ width: 'auto', padding: '9px 16px' }} onClick={() => setRunning(r => !r)}>
+          {running ? <><Pause size={15} /> Pause</> : <><Play size={15} /> Start</>}
+        </button>
+        <button className="btn btn-soft" style={{ padding: '9px 12px' }} onClick={() => selectPreset(minutes)}><RotateCcw size={15} /></button>
+      </div>
+    </div>
   );
 }
 
@@ -126,6 +185,7 @@ function App() {
   const [completed, setCompleted] = useState({});
   const [notes, setNotes] = useState({});
   const [burst, setBurst] = useState(false);
+  const [flipped, setFlipped] = useState({});
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
@@ -175,8 +235,8 @@ function App() {
     }
   }
 
-  function updateNote(date, val) {
-    const nextNotes = { ...notes, [date]: val };
+  function updateNote(keyName, val) {
+    const nextNotes = { ...notes, [keyName]: val };
     setNotes(nextNotes);
     saveRemote(completed, nextNotes);
   }
@@ -190,6 +250,11 @@ function App() {
   const dayPct = Math.round((dayDone / day.tasks.length) * 100);
 
   const daysLeft = Math.max(0, Math.ceil((new Date('2027-02-15T08:00:00') - new Date()) / (1000 * 60 * 60 * 24)));
+
+  const weakSpotEntries = useMemo(
+    () => PLAN.filter(d => (notes[d.date] || '').trim().length > 0),
+    [notes]
+  );
 
   if (!user) return <Auth />;
 
@@ -211,6 +276,8 @@ function App() {
       <main className="wrap">
         <nav className="nav">
           <button className={tab === 'today' ? 'active' : ''} onClick={() => setTab('today')}><Calendar size={15} /> Daily Tracker</button>
+          <button className={tab === 'weak' ? 'active' : ''} onClick={() => setTab('weak')}><AlertCircle size={15} /> Weak Spots</button>
+          <button className={tab === 'scores' ? 'active' : ''} onClick={() => setTab('scores')}><Trophy size={15} /> CAT Scores</button>
           <button className={tab === 'guide' ? 'active' : ''} onClick={() => setTab('guide')}><BookOpen size={15} /> Study Guide</button>
           <button className={tab === 'schedule' ? 'active' : ''} onClick={() => setTab('schedule')}><Clock size={15} /> Time Blocks</button>
         </nav>
@@ -232,6 +299,7 @@ function App() {
 
         {tab === 'today' && (
           <>
+            <StudyTimer />
             <div className="day-strip">
               {PLAN.map((d, i) => {
                 const isDone = d.tasks.every((_, ti) => completed[`${d.date}:${ti}`]);
@@ -270,10 +338,10 @@ function App() {
                 })}
 
                 <div style={{ marginTop: 14 }}>
-                  <div className="stat-label" style={{ marginBottom: 6 }}>Daily Study Notes / Missed Takeaways</div>
+                  <div className="stat-label" style={{ marginBottom: 6 }}>Daily Study Notes / Missed Takeaways (auto-syncs to Weak Spots!)</div>
                   <textarea
                     rows={3}
-                    placeholder="Jot down weak spots, mnemonics, or 1-line takeaways..."
+                    placeholder="Write 1 sentence on WHY the right answer beat the trap..."
                     value={notes[day.date] || ''}
                     onChange={e => updateNote(day.date, e.target.value)}
                   />
@@ -283,8 +351,96 @@ function App() {
           </>
         )}
 
+        {tab === 'weak' && (
+          <div className="leopard-frame">
+            <div className="card">
+              <h2 style={{ marginBottom: 6 }}>Weak Spots & Missed Question Bank</h2>
+              <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0 }}>
+                Every note you type on a daily card automatically shows up here so you can review everything in one spot before Feb 15.
+              </p>
+              {weakSpotEntries.length === 0 ? (
+                <div className="msg">No weak-spot notes saved yet—add a 1-line takeaway on any day inside your Daily Tracker!</div>
+              ) : (
+                weakSpotEntries.map(d => (
+                  <div key={d.date} className="task-row" style={{ flexDirection: 'column', gap: 4, cursor: 'default' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                      <span className="tag">{d.label} • {d.phase}</span>
+                    </div>
+                    <strong style={{ fontSize: 14 }}>{d.title}</strong>
+                    <div style={{ fontSize: 13, color: 'var(--chocolate)', whiteSpace: 'pre-wrap' }}>{notes[d.date]}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'scores' && (
+          <div className="leopard-frame">
+            <div className="card">
+              <h2 style={{ marginBottom: 6 }}>CAT Readiness Exam Score Tracker</h2>
+              <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0 }}>Log your 4 Bootcamp CAT scores to watch your confidence climb.</p>
+              {CAT_EXAMS.map(ex => {
+                const raw = notes[`score_${ex.id}`] || '';
+                const pct = Math.min(100, Math.max(0, Number(raw) || 0));
+                return (
+                  <div key={ex.id} style={{ padding: '14px 0', borderBottom: '1px solid var(--sand)' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                      <div>
+                        <span className="tag">{ex.date}</span>
+                        <strong>{ex.label}</strong>
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        placeholder="Score %"
+                        style={{ width: 110, marginBottom: 0 }}
+                        value={raw}
+                        onChange={e => updateNote(`score_${ex.id}`, e.target.value)}
+                      />
+                    </div>
+                    <div className="bar-track"><div className="bar-fill" style={{ width: `${pct}%` }} /></div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {tab === 'guide' && (
           <>
+            <div className="card">
+              <h3>Quick-Flip High-Yield Flashcards (Tap to flip!)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginTop: 12 }}>
+                {FLASHCARDS.map((fc, i) => (
+                  <div
+                    key={i}
+                    onClick={() => setFlipped(f => ({ ...f, [i]: !f[i] }))}
+                    style={{
+                      padding: 16,
+                      borderRadius: 18,
+                      cursor: 'pointer',
+                      border: '2px solid var(--gold-light)',
+                      background: flipped[i] ? 'var(--pink-soft)' : '#fff',
+                      minHeight: 115,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--pink)', textTransform: 'uppercase', marginBottom: 6 }}>
+                      {flipped[i] ? 'Answer' : 'Tap to reveal'}
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: flipped[i] ? 600 : 800, color: 'var(--espresso)' }}>
+                      {flipped[i] ? fc.a : fc.q}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="card">
               <h3>1. ADPIE & Prioritization</h3>
               <p style={{ fontSize: 13, color: 'var(--muted)' }}>ABCs + Circulation → Maslow → Acute/Unstable vs. Chronic/Stable → RN keeps <strong>EAT</strong> (Evaluate, Assess, Teach).</p>
